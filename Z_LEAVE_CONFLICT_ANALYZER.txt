@@ -1,0 +1,144 @@
+*&---------------------------------------------------------------------*
+*& Report  : Z_LEAVE_CONFLICT_ANALYZER
+*& Title   : Intelligent Leave Conflict Analyzer
+*& Author  : Balajee Pushkar
+*& Roll No : 2306110
+*& Degree  : B. Tech - Information Technology
+*& Course  : SAP ABAP
+*& Date    : April 2026
+*& Desc    : This report analyzes employee leave data to detect
+*&           scheduling conflicts. It classifies leave situations
+*&           as SAFE, RISKY, or CRITICAL based on the number of
+*&           overlapping leaves within the same department.
+*&---------------------------------------------------------------------*
+REPORT z_leave_conflict_analyzer.
+
+TABLES: pa2001, pa0001.
+
+*&---------------------------------------------------------------------*
+*& 1. SELECTION SCREEN
+*&---------------------------------------------------------------------*
+SELECT-OPTIONS: s_pernr FOR pa2001-pernr,          " Employee ID
+                s_begda FOR pa2001-begda,           " Leave Start Date
+                s_endda FOR pa2001-endda.           " Leave End Date
+
+PARAMETERS: p_risk TYPE i DEFAULT 2 OBLIGATORY,    " Risky threshold
+            p_crit TYPE i DEFAULT 3 OBLIGATORY.    " Critical threshold
+
+*&---------------------------------------------------------------------*
+*& 2. TYPE DECLARATION
+*&---------------------------------------------------------------------*
+TYPES: BEGIN OF ty_leave,
+         pernr       TYPE pa2001-pernr,    " Employee Number
+         begda       TYPE pa2001-begda,    " Leave Start Date
+         endda       TYPE pa2001-endda,    " Leave End Date
+         orgeh       TYPE pa0001-orgeh,    " Department
+         ename       TYPE char40,          " Employee Name
+         overlap_cnt TYPE i,               " Number of Overlapping Leaves
+         status      TYPE char10,          " SAFE / RISKY / CRITICAL
+         remark      TYPE char50,          " Recommendation Text
+       END OF ty_leave.
+
+DATA: gt_leave TYPE STANDARD TABLE OF ty_leave,   " Main output table
+      gs_leave TYPE ty_leave,                       " Work area (current row)
+      ls_other TYPE ty_leave.                       " Work area (comparison row)
+
+*&---------------------------------------------------------------------*
+*& 3. DATA RETRIEVAL - LEFT JOIN on PA2001 and PA0001
+*&---------------------------------------------------------------------*
+START-OF-SELECTION.
+
+  SELECT a~pernr,
+         a~begda,
+         a~endda,
+         b~orgeh
+    INTO CORRESPONDING FIELDS OF TABLE @gt_leave
+    FROM pa2001 AS a
+    LEFT JOIN pa0001 AS b
+      ON a~pernr = b~pernr
+   WHERE a~pernr IN @s_pernr
+     AND a~begda <= @s_endda-high
+     AND a~endda >= @s_begda-low.
+
+  IF sy-subrc <> 0.
+    MESSAGE 'No leave records found for the given selection.' TYPE 'I'.
+    RETURN.
+  ENDIF.
+
+*&---------------------------------------------------------------------*
+*& 4. OVERLAP DETECTION LOGIC
+*&    - For each leave record, count how many other employees
+*&      in the SAME department have overlapping leave dates.
+*&    - Classify as SAFE, RISKY, or CRITICAL based on thresholds.
+*&---------------------------------------------------------------------*
+  LOOP AT gt_leave INTO gs_leave.
+
+    gs_leave-overlap_cnt = 0.   " Reset overlap counter
+
+    " Inner loop: compare with all other leave records
+    LOOP AT gt_leave INTO ls_other
+      WHERE orgeh = gs_leave-orgeh        " Same department
+        AND pernr <> gs_leave-pernr.      " Different employee
+
+      " Check if date ranges overlap
+      IF ls_other-begda <= gs_leave-endda
+     AND ls_other-endda >= gs_leave-begda.
+        gs_leave-overlap_cnt = gs_leave-overlap_cnt + 1.
+      ENDIF.
+
+    ENDLOOP.
+
+    " Classification logic based on overlap count
+    IF gs_leave-overlap_cnt >= p_crit.
+      gs_leave-status = 'CRITICAL'.
+      gs_leave-remark = 'Consider alternate leave dates'.
+    ELSEIF gs_leave-overlap_cnt >= p_risk.
+      gs_leave-status = 'RISKY'.
+      gs_leave-remark = 'Review team availability'.
+    ELSE.
+      gs_leave-status = 'SAFE'.
+      gs_leave-remark = 'Leave conflict acceptable'.
+    ENDIF.
+
+    MODIFY gt_leave FROM gs_leave.
+
+  ENDLOOP.
+
+*&---------------------------------------------------------------------*
+*& 5. ALV DISPLAY using CL_SALV_TABLE
+*&---------------------------------------------------------------------*
+  DATA: lo_alv     TYPE REF TO cl_salv_table,
+        lo_cols    TYPE REF TO cl_salv_columns_table,
+        lo_funcs   TYPE REF TO cl_salv_functions_list.
+
+  TRY.
+      cl_salv_table=>factory(
+        IMPORTING r_salv_table = lo_alv
+        CHANGING  t_table      = gt_leave ).
+
+      " Enable all standard toolbar buttons (sort, filter, export)
+      lo_alv->get_functions( )->set_all( abap_true ).
+
+      " Auto-optimize column widths
+      lo_alv->get_columns( )->set_optimize( abap_true ).
+
+      " Display the ALV report
+      lo_alv->display( ).
+
+    CATCH cx_salv_msg INTO DATA(lx_salv).
+      MESSAGE lx_salv->get_text( ) TYPE 'I' DISPLAY LIKE 'E'.
+  ENDTRY.
+
+*&---------------------------------------------------------------------*
+*& 6. OPTIONAL ENHANCEMENT: Color-code STATUS column
+*&    (Uncomment and extend if CL_SALV_COLUMN_TABLE color API available)
+*&---------------------------------------------------------------------*
+* LOOP AT gt_leave INTO gs_leave.
+*   IF gs_leave-status = 'CRITICAL'.
+*     " Apply red color to row
+*   ELSEIF gs_leave-status = 'RISKY'.
+*     " Apply yellow color to row
+*   ELSE.
+*     " Apply green color to row
+*   ENDIF.
+* ENDLOOP.

@@ -1,0 +1,94 @@
+================================================================
+  SAP Data Dictionary – Custom Table & Structure Definitions
+  Project  : Intelligent Leave Conflict Analyzer
+  Author   : Balajee Pushkar | Roll No: 2306110
+  Course   : SAP ABAP
+================================================================
+
+================================================================
+  TABLE 1: ZLEAVE  (Custom Leave Data Table)
+  Transaction: SE11 → Database Table → ZLEAVE
+  Description: Stores employee leave request records
+================================================================
+
+FIELD NAME    | DATA ELEMENT      | TYPE   | LEN | KEY | DESCRIPTION
+--------------|-------------------|--------|-----|-----|---------------------------
+MANDT         | MANDT             | CLNT   | 3   | YES | Client
+PERNR         | PERSNO            | NUMC   | 8   | YES | Employee (Personnel) No.
+BEGDA         | BEGDA             | DATS   | 8   | YES | Leave Start Date
+ENDDA         | ENDDA             | DATS   | 8   |     | Leave End Date
+ORGEH         | ORGEH             | NUMC   | 8   |     | Organizational Unit (Dept)
+LVCTP         | CHAR4             | CHAR   | 4   |     | Leave Type (e.g. AL/SL/CL)
+STATS         | CHAR10            | CHAR   | 10  |     | Status (SAFE/RISKY/CRITICAL)
+
+Technical Settings:
+  - Delivery Class  : A (Application Table)
+  - Data Browser    : Display/Maintenance Allowed
+  - Enhancement Cat.: Can be enhanced (deep)
+
+Steps to create in SE11:
+  1. SE11 → Select "Database Table" → Enter ZLEAVE → Create
+  2. Enter Short Description: "Custom Leave Data Table"
+  3. Add all fields as listed above
+  4. Go to "Technical Settings" tab → set Data Class = APPL0, Size = 0
+  5. Activate (Ctrl+F3)
+
+================================================================
+  SAP STANDARD TABLES USED (No creation needed)
+================================================================
+
+TABLE     | MODULE | PURPOSE
+----------|--------|--------------------------------------------
+PA2001    | SAP HR | Leave / Absence Records (standard infotype)
+PA0001    | SAP HR | Organizational Assignment (Employee + Dept)
+
+Fields used from PA2001:
+  - PERNR  : Personnel Number (Employee ID)
+  - BEGDA  : Start Date of Absence
+  - ENDDA  : End Date of Absence
+  - ABWTP  : Absence Type
+
+Fields used from PA0001:
+  - PERNR  : Personnel Number (JOIN key)
+  - ORGEH  : Organizational Unit (Department)
+  - ENAME  : Employee Name
+
+================================================================
+  TYPE STRUCTURE: TY_LEAVE  (Defined locally in the report)
+  Note: No SE11 creation needed — defined inside ABAP report
+================================================================
+
+FIELD NAME    | TYPE REF TO         | LENGTH | DESCRIPTION
+--------------|---------------------|--------|-----------------------------
+PERNR         | pa2001-pernr        | 8      | Employee Number
+BEGDA         | pa2001-begda        | 8      | Leave Start Date
+ENDDA         | pa2001-endda        | 8      | Leave End Date
+ORGEH         | pa0001-orgeh        | 8      | Department
+ENAME         | char40              | 40     | Employee Name
+OVERLAP_CNT   | i                   | 4      | No. of Overlapping Leaves
+STATUS        | char10              | 10     | SAFE / RISKY / CRITICAL
+REMARK        | char50              | 50     | Recommendation Text
+
+================================================================
+  SELECTION SCREEN PARAMETERS
+================================================================
+
+PARAMETER     | TYPE    | DEFAULT | DESCRIPTION
+--------------|---------|---------|--------------------------------
+S_PERNR       | PERNR   | -       | Employee Number range filter
+S_BEGDA       | BEGDA   | -       | Leave start date range
+S_ENDDA       | ENDDA   | -       | Leave end date range
+P_RISK        | Integer | 2       | Threshold for RISKY status
+P_CRIT        | Integer | 3       | Threshold for CRITICAL status
+
+================================================================
+  CLASSIFICATION LOGIC
+================================================================
+
+Overlap Count       | Status    | Remark
+--------------------|-----------|------------------------------
+0 or 1              | SAFE      | Leave conflict acceptable
+>= P_RISK (default 2)| RISKY   | Review team availability
+>= P_CRIT (default 3)| CRITICAL | Consider alternate leave dates
+
+================================================================
